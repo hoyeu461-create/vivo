@@ -17,7 +17,7 @@ jobs:
 
       - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
         run: |
-          CLANG_REPO=$(printf "%s/%s" "https://github.com" "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r383902.git")
+          CLANG_REPO=$(printf "%s/%s" "https://github.com" "Ancient-Lab/prebuilts_clang_host_linux-x86_clang-r383902.git")
           GCC64_REPO=$(printf "%s/%s" "https://github.com" "LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git")
           GCC32_REPO=$(printf "%s/%s" "https://github.com" "LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git")
           git clone --depth=1 "$CLANG_REPO" toolchain/clang
