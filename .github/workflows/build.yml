@@ -34,6 +34,8 @@ jobs:
 
           mkdir -p out
           cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
+          sed -i 's/\r$//' out/.config
+          ./scripts/config --file out/.config -d COMPAT_VDSO
           make O=out ARCH=arm64 olddefconfig
           make -j$(nproc) O=out ARCH=arm64 \
             CC=clang \
