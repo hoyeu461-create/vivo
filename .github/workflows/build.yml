@@ -66,8 +66,8 @@ jobs:
 
           MAKE_ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
 
-          # Chi bien dich dung Image.gz-dtb cho Vivo V2026 (bo qua dtb chip khac)
-          make -j$(nproc) $MAKE_ARGS Image.gz-dtb
+          # Chi bien dich dung Image.gz cho Vivo V2026 (bo qua dtb chip khac)
+          make -j$(nproc) $MAKE_ARGS Image.gz
 
       - name: Upload Compiled Kernel
         uses: actions/upload-artifact@v4
