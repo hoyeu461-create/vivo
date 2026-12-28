@@ -13,14 +13,18 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git gnupg gperf libelf-dev libncurses5-dev libssl-dev libxml2 python2 python3 unzip wget zip
+          sudo apt-get install -y --no-install-recommends bc bison build-essential ccache curl flex git libelf-dev libncurses5-dev libssl-dev python2 python3 unzip wget zip
 
-      - name: Setup Vivo Toolchains
+      - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
         run: |
-          CLANG_REPO=$(printf "%s/%s" "https://github.com" "LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r383902.git")
+          mkdir -p toolchain/clang
+          CLANG_URL=$(printf "%s/%s" "https://googlesource.com" "platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-11.0.0_r48/clang-r383902.tar.gz")
+          curl -fL "$CLANG_URL" -o clang.tar.gz
+          tar -xzf clang.tar.gz -C toolchain/clang
+          rm clang.tar.gz
+
           GCC64_REPO=$(printf "%s/%s" "https://github.com" "LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git")
           GCC32_REPO=$(printf "%s/%s" "https://github.com" "LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git")
-          git clone --depth=1 "$CLANG_REPO" toolchain/clang
           git clone --depth=1 "$GCC64_REPO" toolchain/gcc64
           git clone --depth=1 "$GCC32_REPO" toolchain/gcc32
 
@@ -29,7 +33,7 @@ jobs:
           export ARCH=arm64
           export SUBARCH=arm64
           export PATH="$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
-          
+
           mkdir -p out
           make O=out ARCH=arm64 k65v1_64_bsp_defconfig_PD2036F_EX
           make -j$(nproc) O=out ARCH=arm64 \
