@@ -18,22 +18,11 @@ jobs:
 
       - name: Restore case-sensitive Netfilter files overwritten by Windows
         run: |
-          RAW_URL=$(printf "%s/%s" "https://githubusercontent.com" "torvalds/linux/v4.19")
-          for f in \
-            net/netfilter/xt_CONNMARK.c \
-            net/netfilter/xt_DSCP.c \
-            net/netfilter/xt_ECN.c \
-            net/netfilter/xt_HL.c \
-            net/netfilter/xt_MARK.c \
-            net/netfilter/xt_RATEEST.c \
-            net/netfilter/xt_TCPMSS.c \
-            net/ipv4/netfilter/ipt_ECN.c \
-            net/ipv4/netfilter/ipt_TTL.c \
-            net/ipv6/netfilter/ip6t_HL.c; do
-            if [ ! -f "$f" ]; then
-              curl -fsSL "$RAW_URL/$f" -o "$f"
-            fi
-          done
+          LINUX_REPO=$(printf "%s/%s" "https://github.com" "torvalds/linux.git")
+          git clone --depth=1 --filter=blob:none --sparse --branch v4.19 "$LINUX_REPO" linux_ref
+          git -C linux_ref sparse-checkout set net/netfilter net/ipv4/netfilter net/ipv6/netfilter
+          cp -rn linux_ref/net/* net/
+          rm -rf linux_ref
 
       - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
         run: |
