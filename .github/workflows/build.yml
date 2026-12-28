@@ -3,12 +3,23 @@ name: Build Vivo V2026 Kernel (KernelSU-Next)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout kernel source
         uses: actions/checkout@v4
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-ksun-vivo-${{ github.run_id }}
+          restore-keys: |
+            ccache-ksun-vivo-
 
       - name: Install build dependencies
         run: |
@@ -118,8 +129,10 @@ jobs:
         run: |
           export ARCH=arm64
           export SUBARCH=arm64
-          export PATH="$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
+          export PATH="/usr/lib/ccache:$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
           export LD_LIBRARY_PATH="$PWD/toolchain/clang/lib64:$LD_LIBRARY_PATH"
+          export USE_CCACHE=1
+          ccache -M 5G
 
           mkdir -p out
           cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
@@ -135,16 +148,21 @@ jobs:
             -e OVERLAY_FS
           make O=out ARCH=arm64 olddefconfig
 
-          MAKE_ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC="ccache clang" \
+            LD=ld.lld \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_COMPAT=arm-linux-androideabi- \
+            Image.gz
 
-          # Kiem tra nhanh rieng KernelSU-Next truoc (chi mat ~15 giay)
-          make -j$(nproc) $MAKE_ARGS drivers/kernelsu/built-in.a
-
-          # Bien dich toan bo kernel
-          make -j$(nproc) $MAKE_ARGS Image.gz
-
-      - name: Upload Compiled Kernel
-        uses: actions/upload-artifact@v4
-        with:
-          name: Vivo-V2026-Kernel-PD2036F-KSUN
-          path: out/arch/arm64/boot/Image*
+      - name: Publish Kernel to GitHub Releases
+        if: success()
+        run: |
+          gh release create "ksun-$(date +%Y%m%d-%H%M)" out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz \
+            --title "Vivo V2026 KernelSU-Next" \
+            --notes "Kernel 4.19.127 PD2036F_EX tich hop KernelSU-Next (Manual Hook)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
