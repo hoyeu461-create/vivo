@@ -83,7 +83,7 @@ jobs:
                         "#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flags);\n#endif\n\tif ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |", 1)
           with open("fs/stat.c", "w") as f: f.write(c)
 
-          # 5. drivers/input/input.c
+          # 5. drivers/input/input.c (chuan C90)
           with open("drivers/input/input.c", "r") as f: c = f.read()
           hook_input = """#ifdef CONFIG_KSU
           extern bool ksu_input_hook __read_mostly;
@@ -92,7 +92,7 @@ jobs:
           static void input_handle_event"""
           c = c.replace("static void input_handle_event", hook_input, 1)
           c = c.replace("int disposition = input_get_disposition(dev, type, code, &value);",
-                        "#ifdef CONFIG_KSU\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(&type, &code, &value);\n#endif\n\tint disposition = input_get_disposition(dev, type, code, &value);", 1)
+                        "int disposition;\n#ifdef CONFIG_KSU\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(&type, &code, &value);\n#endif\n\tdisposition = input_get_disposition(dev, type, code, &value);", 1)
           with open("drivers/input/input.c", "w") as f: f.write(c)
           PY
 
