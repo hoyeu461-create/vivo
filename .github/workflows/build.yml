@@ -39,6 +39,7 @@ jobs:
 
           mkdir -p out
           cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
+          ./scripts/config --file out/.config -d IKHEADERS
           make O=out ARCH=arm64 olddefconfig
 
           set -o pipefail
@@ -51,7 +52,7 @@ jobs:
             CROSS_COMPILE=aarch64-linux-android- \
             CROSS_COMPILE_COMPAT=arm-linux-androideabi- 2>&1 | tee build.log || {
               echo "=== DANH SACH LOI CHI TIET ==="
-              grep -n -C 3 "error:" build.log || true
+              grep -n -C 3 -E "error:|Error [0-9]+" build.log || true
               exit 1
             }
 
