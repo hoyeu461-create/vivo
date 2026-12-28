@@ -1,4 +1,4 @@
-name: Build Vivo V2026 Kernel
+name: Build Vivo V2026 Kernel (KernelSU-Next)
 
 on:
   workflow_dispatch:
@@ -9,14 +9,6 @@ jobs:
     steps:
       - name: Checkout kernel source
         uses: actions/checkout@v4
-
-      - name: Cache ccache
-        uses: actions/cache@v4
-        with:
-          path: ~/.ccache
-          key: ccache-vivo-v2026-${{ github.run_id }}
-          restore-keys: |
-            ccache-vivo-v2026-
 
       - name: Install build dependencies
         run: |
@@ -34,6 +26,75 @@ jobs:
           cp -rn linux_ref/net/* net/
           cp -rn linux_ref/include/* include/
           rm -rf linux_ref
+
+      - name: Integrate KernelSU-Next (Legacy 4.19) & Manual Hooks
+        run: |
+          KSUN_REPO=$(printf "%s/%s" "https://github.com" "KernelSU-Next/KernelSU-Next.git")
+          git clone --depth=1 -b legacy "$KSUN_REPO" KernelSU-Next
+          ln -sf ../KernelSU-Next/kernel drivers/kernelsu
+          grep -q "kernelsu" drivers/Makefile || echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
+          grep -q "kernelsu" drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+
+          python3 - << 'PY'
+          # 1. fs/exec.c
+          with open("fs/exec.c", "r") as f: c = f.read()
+          hook_exec = """#ifdef CONFIG_KSU
+          extern bool ksu_execveat_hook __read_mostly;
+          extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);
+          extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);
+          #endif
+          static int do_execveat_common"""
+          c = c.replace("static int do_execveat_common", hook_exec, 1)
+          c = c.replace("return __do_execve_file(fd, filename, argv, envp, flags, NULL);",
+                        "#ifdef CONFIG_KSU\n\tif (unlikely(ksu_execveat_hook))\n\t\tksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);\n\telse\n\t\tksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);\n#endif\n\treturn __do_execve_file(fd, filename, argv, envp, flags, NULL);", 1)
+          with open("fs/exec.c", "w") as f: f.write(c)
+
+          # 2. fs/open.c
+          with open("fs/open.c", "r") as f: c = f.read()
+          hook_open = """#ifdef CONFIG_KSU
+          extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);
+          #endif
+          long do_faccessat"""
+          c = c.replace("long do_faccessat", hook_open, 1)
+          c = c.replace("if (mode & ~S_IRWXO)",
+                        "#ifdef CONFIG_KSU\n\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n#endif\n\tif (mode & ~S_IRWXO)", 1)
+          with open("fs/open.c", "w") as f: f.write(c)
+
+          # 3. fs/read_write.c
+          with open("fs/read_write.c", "r") as f: c = f.read()
+          hook_rw = """#ifdef CONFIG_KSU
+          extern bool ksu_vfs_read_hook __read_mostly;
+          extern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos);
+          #endif
+          ssize_t vfs_read"""
+          c = c.replace("ssize_t vfs_read", hook_rw, 1)
+          c = c.replace("if (!(file->f_mode & FMODE_READ))",
+                        "#ifdef CONFIG_KSU\n\tif (unlikely(ksu_vfs_read_hook))\n\t\tksu_handle_vfs_read(&file, &buf, &count, &pos);\n#endif\n\tif (!(file->f_mode & FMODE_READ))", 1)
+          with open("fs/read_write.c", "w") as f: f.write(c)
+
+          # 4. fs/stat.c
+          with open("fs/stat.c", "r") as f: c = f.read()
+          hook_stat = """#ifdef CONFIG_KSU
+          extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);
+          #endif
+          int vfs_statx"""
+          c = c.replace("int vfs_statx", hook_stat, 1)
+          c = c.replace("if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |",
+                        "#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flags);\n#endif\n\tif ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |", 1)
+          with open("fs/stat.c", "w") as f: f.write(c)
+
+          # 5. drivers/input/input.c
+          with open("drivers/input/input.c", "r") as f: c = f.read()
+          hook_input = """#ifdef CONFIG_KSU
+          extern bool ksu_input_hook __read_mostly;
+          extern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);
+          #endif
+          static void input_handle_event"""
+          c = c.replace("static void input_handle_event", hook_input, 1)
+          c = c.replace("int disposition = input_get_disposition(dev, type, code, &value);",
+                        "#ifdef CONFIG_KSU\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(&type, &code, &value);\n#endif\n\tint disposition = input_get_disposition(dev, type, code, &value);", 1)
+          with open("drivers/input/input.c", "w") as f: f.write(c)
+          PY
 
       - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
         run: |
@@ -54,23 +115,34 @@ jobs:
         run: |
           export ARCH=arm64
           export SUBARCH=arm64
-          export PATH="/usr/lib/ccache:$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
+          export PATH="$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
           export LD_LIBRARY_PATH="$PWD/toolchain/clang/lib64:$LD_LIBRARY_PATH"
-          export USE_CCACHE=1
-          ccache -M 5G
 
           mkdir -p out
           cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
-          ./scripts/config --file out/.config -d IKHEADERS
+          ./scripts/config --file out/.config \
+            -d IKHEADERS \
+            -d KPROBES \
+            -d HAVE_KPROBES \
+            -d KPROBE_EVENTS \
+            -d KSU_KPROBE_HOOKS \
+            -d KSU_ALLOWLIST_WORKAROUND \
+            -e KSU \
+            -e OVERLAY_FS
           make O=out ARCH=arm64 olddefconfig
 
-          MAKE_ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
-
-          # Chi bien dich dung Image.gz cho Vivo V2026 (bo qua dtb chip khac)
-          make -j$(nproc) $MAKE_ARGS Image.gz
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang \
+            LD=ld.lld \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-android- \
+            CROSS_COMPILE_COMPAT=arm-linux-androideabi- \
+            Image.gz
 
       - name: Upload Compiled Kernel
         uses: actions/upload-artifact@v4
         with:
-          name: Vivo-V2026-Kernel-PD2036F
+          name: Vivo-V2026-Kernel-PD2036F-KSUN
           path: out/arch/arm64/boot/Image*
