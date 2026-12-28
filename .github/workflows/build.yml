@@ -18,7 +18,7 @@ jobs:
 
       - name: Restore case-sensitive Netfilter files overwritten by Windows
         run: |
-          BASE_URL=$(printf "%s/%s" "https://kernel.org" "pub/scm/linux/kernel/git/stable/linux.git/plain")
+          RAW_URL=$(printf "%s/%s" "https://githubusercontent.com" "torvalds/linux/v4.19")
           for f in \
             net/netfilter/xt_CONNMARK.c \
             net/netfilter/xt_DSCP.c \
@@ -31,7 +31,7 @@ jobs:
             net/ipv4/netfilter/ipt_TTL.c \
             net/ipv6/netfilter/ip6t_HL.c; do
             if [ ! -f "$f" ]; then
-              curl -fsSL "$BASE_URL/$f?h=v4.19.127" -o "$f"
+              curl -fsSL "$RAW_URL/$f" -o "$f"
             fi
           done
 
