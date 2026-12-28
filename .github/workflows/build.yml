@@ -151,7 +151,8 @@ jobs:
 
           MAKE_ARGS="O=out ARCH=arm64 CC='ccache clang' LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
 
-          # Kiem tra nhanh rieng KernelSU-Next trong 15 giay dau tien
+          eval make -j$(nproc) $MAKE_ARGS prepare
+          # Kiem tra nhanh rieng KernelSU-Next
           eval make -j$(nproc) $MAKE_ARGS drivers/kernelsu/
 
           # Bien dich toan bo kernel
