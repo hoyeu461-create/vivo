@@ -32,7 +32,8 @@ jobs:
           export PATH="$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
 
           mkdir -p out
-          make O=out ARCH=arm64 k65v1_64_bsp_defconfig_PD2036F_EX
+          cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
+          make O=out ARCH=arm64 olddefconfig
           make -j$(nproc) O=out ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
