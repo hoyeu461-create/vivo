@@ -35,14 +35,12 @@ jobs:
           mkdir -p out
           cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
           sed -i 's/\r$//' out/.config
-          ./scripts/config --file out/.config -d COMPAT_VDSO
           make O=out ARCH=arm64 olddefconfig
           make -j$(nproc) O=out ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-android- \
-            CROSS_COMPILE_ARM32=arm-linux-androideabi- \
-            LD=ld.lld
+            CROSS_COMPILE_ARM32=arm-linux-androideabi-
 
       - name: Upload Compiled Kernel
         uses: actions/upload-artifact@v4
