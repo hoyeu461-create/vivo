@@ -31,7 +31,8 @@ jobs:
         run: |
           KSUN_REPO=$(printf "%s/%s" "https://github.com" "KernelSU-Next/KernelSU-Next.git")
           git clone --depth=1 -b legacy "$KSUN_REPO" KernelSU-Next
-          echo "ccflags-y += -DKSU_MANUAL_HOOK" >> KernelSU-Next/kernel/Kbuild
+          sed -i '1i ccflags-y += -DKSU_MANUAL_HOOK\nCONFIG_KSU_MANUAL_HOOK := y' KernelSU-Next/kernel/Kbuild
+          sed -i '/No hooks were defined/d' KernelSU-Next/kernel/Kbuild
           ln -sf ../KernelSU-Next/kernel drivers/kernelsu
           grep -q "kernelsu" drivers/Makefile || echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
           grep -q "kernelsu" drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
