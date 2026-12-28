@@ -48,6 +48,7 @@ jobs:
         run: |
           find scripts/ tools/ arch/arm64/kernel/vdso/ arch/arm64/configs/ -type f -exec sed -i 's/\r$//' {} +
           chmod -R +x scripts/ tools/ arch/arm64/kernel/vdso/
+          ln -sf ../../include/dt-bindings scripts/dtc/include-prefixes/dt-bindings || true
 
       - name: Compile Kernel for Vivo V2026
         run: |
@@ -65,11 +66,8 @@ jobs:
 
           MAKE_ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
 
-          # Kiem tra nhanh phan net/ truoc (chi mat ~30s)
-          make -j$(nproc) $MAKE_ARGS net/built-in.a
-
-          # Bien dich toan bo kernel
-          make -j$(nproc) $MAKE_ARGS
+          # Chi bien dich dung Image.gz-dtb cho Vivo V2026 (bo qua dtb chip khac)
+          make -j$(nproc) $MAKE_ARGS Image.gz-dtb
 
       - name: Upload Compiled Kernel
         uses: actions/upload-artifact@v4
