@@ -13,8 +13,9 @@ jobs:
       - name: Checkout kernel source
         uses: actions/checkout@v4
 
-      - name: Cache ccache
-        uses: actions/cache@v4
+      - name: Restore ccache
+        id: ccache-restore
+        uses: actions/cache/restore@v4
         with:
           path: ~/.ccache
           key: ccache-ksun-vivo-${{ github.run_id }}
@@ -44,7 +45,7 @@ jobs:
           git clone --depth=1 -b legacy "$KSUN_REPO" KernelSU-Next
           sed -i '1i ccflags-y += -DKSU_MANUAL_HOOK\nCONFIG_KSU_MANUAL_HOOK := y' KernelSU-Next/kernel/Kbuild
           sed -i '/No hooks were defined/d' KernelSU-Next/kernel/Kbuild
-          sed -i 's/return strscpy_pad(dest, src, count);/return __strscpy_pad(dest, src, count);/g' KernelSU-Next/kernel/compat/kernel_compat.h
+          sed -i 's/return strscpy_pad(dest, src, count);/return strlcpy(dest, src, count);/g' KernelSU-Next/kernel/compat/kernel_compat.h
           ln -sf ../KernelSU-Next/kernel drivers/kernelsu
           grep -q "kernelsu" drivers/Makefile || echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
           grep -q "kernelsu" drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
@@ -148,15 +149,20 @@ jobs:
             -e OVERLAY_FS
           make O=out ARCH=arm64 olddefconfig
 
-          make -j$(nproc) O=out ARCH=arm64 \
-            CC="ccache clang" \
-            LD=ld.lld \
-            NM=llvm-nm \
-            OBJCOPY=llvm-objcopy \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-android- \
-            CROSS_COMPILE_COMPAT=arm-linux-androideabi- \
-            Image.gz
+          MAKE_ARGS="O=out ARCH=arm64 CC='ccache clang' LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
+
+          # Kiem tra nhanh rieng KernelSU-Next trong 15 giay dau tien
+          eval make -j$(nproc) $MAKE_ARGS drivers/kernelsu/
+
+          # Bien dich toan bo kernel
+          eval make -j$(nproc) $MAKE_ARGS Image.gz
+
+      - name: Save ccache always
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-ksun-vivo-${{ github.run_id }}
 
       - name: Publish Kernel to GitHub Releases
         if: success()
