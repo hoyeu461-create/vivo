@@ -16,6 +16,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bc bison build-essential ccache curl flex git gcc-multilib g++-multilib libc6-dev-i386 libelf-dev libncurses5-dev libssl-dev python2 python3 unzip wget zip
 
+      - name: Restore case-sensitive Netfilter files overwritten by Windows
+        run: |
+          BASE_URL=$(printf "%s/%s" "https://kernel.org" "pub/scm/linux/kernel/git/stable/linux.git/plain")
+          for f in \
+            net/netfilter/xt_CONNMARK.c \
+            net/netfilter/xt_DSCP.c \
+            net/netfilter/xt_ECN.c \
+            net/netfilter/xt_HL.c \
+            net/netfilter/xt_MARK.c \
+            net/netfilter/xt_RATEEST.c \
+            net/netfilter/xt_TCPMSS.c \
+            net/ipv4/netfilter/ipt_ECN.c \
+            net/ipv4/netfilter/ipt_TTL.c \
+            net/ipv6/netfilter/ip6t_HL.c; do
+            if [ ! -f "$f" ]; then
+              curl -fsSL "$BASE_URL/$f?h=v4.19.127" -o "$f"
+            fi
+          done
+
       - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
         run: |
           CLANG_REPO=$(printf "%s/%s" "https://github.com" "Ancient-Lab/prebuilts_clang_host_linux-x86_clang-r383902.git")
@@ -39,20 +58,7 @@ jobs:
 
           mkdir -p out
           cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
-          ./scripts/config --file out/.config \
-            -d IKHEADERS \
-            -d NETFILTER_XT_CONNMARK \
-            -d NETFILTER_XT_MARK \
-            -d NETFILTER_XT_TARGET_CONNMARK \
-            -d NETFILTER_XT_TARGET_DSCP \
-            -d NETFILTER_XT_TARGET_ECN \
-            -d NETFILTER_XT_TARGET_HL \
-            -d NETFILTER_XT_TARGET_MARK \
-            -d NETFILTER_XT_TARGET_RATEEST \
-            -d NETFILTER_XT_TARGET_TCPMSS \
-            -d IP_NF_TARGET_ECN \
-            -d IP_NF_TARGET_TTL \
-            -d IP6_NF_TARGET_HL
+          ./scripts/config --file out/.config -d IKHEADERS
           make O=out ARCH=arm64 olddefconfig
 
           set -o pipefail
