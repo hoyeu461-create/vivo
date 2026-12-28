@@ -26,6 +26,7 @@ jobs:
 
       - name: Compile Kernel for Vivo V2026
         run: |
+          chmod -R +x scripts/ tools/
           export ARCH=arm64
           export SUBARCH=arm64
           export PATH="$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
