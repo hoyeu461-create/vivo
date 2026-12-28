@@ -10,18 +10,29 @@ jobs:
       - name: Checkout kernel source
         uses: actions/checkout@v4
 
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-vivo-v2026-${{ github.run_id }}
+          restore-keys: |
+            ccache-vivo-v2026-
+
       - name: Install build dependencies
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bc bison build-essential ccache curl flex git gcc-multilib g++-multilib libc6-dev-i386 libelf-dev libncurses5-dev libssl-dev python2 python3 unzip wget zip
 
-      - name: Restore case-sensitive Netfilter files overwritten by Windows
+      - name: Restore case-sensitive Netfilter sources & headers
         run: |
           LINUX_REPO=$(printf "%s/%s" "https://github.com" "torvalds/linux.git")
           git clone --depth=1 --filter=blob:none --sparse --branch v4.19 "$LINUX_REPO" linux_ref
-          git -C linux_ref sparse-checkout set net/netfilter net/ipv4/netfilter net/ipv6/netfilter
+          git -C linux_ref sparse-checkout set \
+            net/netfilter net/ipv4/netfilter net/ipv6/netfilter \
+            include/uapi/linux/netfilter include/uapi/linux/netfilter_ipv4 include/uapi/linux/netfilter_ipv6
           cp -rn linux_ref/net/* net/
+          cp -rn linux_ref/include/* include/
           rm -rf linux_ref
 
       - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
@@ -42,27 +53,23 @@ jobs:
         run: |
           export ARCH=arm64
           export SUBARCH=arm64
-          export PATH="$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
+          export PATH="/usr/lib/ccache:$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
           export LD_LIBRARY_PATH="$PWD/toolchain/clang/lib64:$LD_LIBRARY_PATH"
+          export USE_CCACHE=1
+          ccache -M 5G
 
           mkdir -p out
           cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
           ./scripts/config --file out/.config -d IKHEADERS
           make O=out ARCH=arm64 olddefconfig
 
-          set -o pipefail
-          make -j$(nproc) O=out ARCH=arm64 \
-            CC=clang \
-            LD=ld.lld \
-            NM=llvm-nm \
-            OBJCOPY=llvm-objcopy \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-android- \
-            CROSS_COMPILE_COMPAT=arm-linux-androideabi- 2>&1 | tee build.log || {
-              echo "=== DANH SACH LOI CHI TIET ==="
-              grep -n -C 3 -E "error:|Error [0-9]+" build.log || true
-              exit 1
-            }
+          MAKE_ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
+
+          # Kiem tra nhanh phan net/ truoc (chi mat ~30s)
+          make -j$(nproc) $MAKE_ARGS net/built-in.a
+
+          # Bien dich toan bo kernel
+          make -j$(nproc) $MAKE_ARGS
 
       - name: Upload Compiled Kernel
         uses: actions/upload-artifact@v4
