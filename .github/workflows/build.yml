@@ -116,6 +116,26 @@ jobs:
           c = c.replace("int disposition = input_get_disposition(dev, type, code, &value);",
                         "int disposition;\n#ifdef CONFIG_KSU\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(&type, &code, &value);\n#endif\n\tdisposition = input_get_disposition(dev, type, code, &value);", 1)
           with open("drivers/input/input.c", "w") as f: f.write(c)
+
+          # 6. Backport path_umount cho Linux 4.19 trong fs/namespace.c
+          with open("fs/namespace.c", "r") as f: ns = f.read()
+          if "int path_umount(" not in ns:
+              ns += """
+          #ifdef CONFIG_KSU
+          int path_umount(struct path *path, int flags)
+          {
+              struct mount *mnt = real_mount(path->mnt);
+              int ret;
+              ret = can_umount(path, flags);
+              if (!ret)
+                  ret = do_umount(mnt, flags);
+              dput(path->dentry);
+              mntput_no_expire(mnt);
+              return ret;
+          }
+          #endif
+          """
+              with open("fs/namespace.c", "w") as f: f.write(ns)
           PY
 
       - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
@@ -183,13 +203,3 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.ccache
-          key: ccache-ksun-vivo-${{ github.run_id }}
-
-      - name: Publish Kernel to GitHub Releases
-        if: success()
-        run: |
-          gh release create "ksun-$(date +%Y%m%d-%H%M)" out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz \
-            --title "Vivo V2026 KernelSU-Next" \
-            --notes "Kernel 4.19.127-g20813a2c8-dirty PD2036F_EX tich hop KernelSU-Next (Manual Hook)"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
