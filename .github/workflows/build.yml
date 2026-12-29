@@ -125,6 +125,8 @@ jobs:
           find scripts/ tools/ arch/arm64/kernel/vdso/ arch/arm64/configs/ -type f -exec sed -i 's/\r$//' {} +
           chmod -R +x scripts/ tools/ arch/arm64/kernel/vdso/
           ln -sf ../../include/dt-bindings scripts/dtc/include-prefixes/dt-bindings || true
+          printf '#!/bin/sh\necho ""\n' > scripts/setlocalversion
+          chmod +x scripts/setlocalversion
 
       - name: Compile Kernel for Vivo V2026
         run: |
@@ -136,8 +138,16 @@ jobs:
           ccache -M 5G
 
           mkdir -p out
-          cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
+          if [ -f stock.config ]; then
+            echo "Using stock.config from PD2036F_EX_A_6.16.30"
+            cp stock.config out/.config
+          else
+            cp arch/arm64/configs/k65v1_64_bsp_defconfig_PD2036F_EX out/.config
+          fi
+
           ./scripts/config --file out/.config \
+            --set-str LOCALVERSION "-g20813a2c8-dirty" \
+            -d LOCALVERSION_AUTO \
             -d IKHEADERS \
             -d KPROBES \
             -d HAVE_KPROBES \
@@ -147,16 +157,15 @@ jobs:
             -e KSU \
             -e KSU_MANUAL_HOOK \
             -e OVERLAY_FS
-          make O=out ARCH=arm64 olddefconfig
 
-          MAKE_ARGS="O=out ARCH=arm64 CC='ccache clang' LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
+          MAKE_ARGS="O=out ARCH=arm64 LOCALVERSION=-g20813a2c8-dirty CC='ccache clang' LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
 
+          eval make $MAKE_ARGS olddefconfig
           eval make -j$(nproc) $MAKE_ARGS prepare
-          # Kiem tra nhanh rieng KernelSU-Next
           eval make -j$(nproc) $MAKE_ARGS security/selinux/ drivers/kernelsu/
-
-          # Bien dich toan bo kernel
           eval make -j$(nproc) $MAKE_ARGS Image.gz
+
+          strings out/arch/arm64/boot/Image | grep -m 2 "Linux version"
 
       - name: Save ccache always
         if: always()
@@ -170,6 +179,6 @@ jobs:
         run: |
           gh release create "ksun-$(date +%Y%m%d-%H%M)" out/arch/arm64/boot/Image out/arch/arm64/boot/Image.gz \
             --title "Vivo V2026 KernelSU-Next" \
-            --notes "Kernel 4.19.127 PD2036F_EX tich hop KernelSU-Next (Manual Hook)"
+            --notes "Kernel 4.19.127-g20813a2c8-dirty PD2036F_EX tich hop KernelSU-Next (Manual Hook)"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
