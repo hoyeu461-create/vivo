@@ -22,6 +22,13 @@ jobs:
           restore-keys: |
             ccache-ksun-vivo-
 
+      - name: Cache Vivo Toolchains
+        id: toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: toolchain
+          key: vivo-toolchains-r383902-gcc49-v1
+
       - name: Install build dependencies
         run: |
           sudo dpkg --add-architecture i386
@@ -112,6 +119,7 @@ jobs:
           PY
 
       - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
         run: |
           CLANG_REPO=$(printf "%s/%s" "https://github.com" "Ancient-Lab/prebuilts_clang_host_linux-x86_clang-r383902.git")
           GCC64_REPO=$(printf "%s/%s" "https://github.com" "LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git")
@@ -125,7 +133,7 @@ jobs:
           find scripts/ tools/ arch/arm64/kernel/vdso/ arch/arm64/configs/ -type f -exec sed -i 's/\r$//' {} +
           chmod -R +x scripts/ tools/ arch/arm64/kernel/vdso/
           ln -sf ../../include/dt-bindings scripts/dtc/include-prefixes/dt-bindings || true
-          printf '#!/bin/sh\necho ""\n' > scripts/setlocalversion
+          printf '#!/bin/sh\necho "-g20813a2c8-dirty"\n' > scripts/setlocalversion
           chmod +x scripts/setlocalversion
 
       - name: Compile Kernel for Vivo V2026
@@ -135,6 +143,8 @@ jobs:
           export PATH="/usr/lib/ccache:$PWD/toolchain/clang/bin:$PWD/toolchain/gcc64/bin:$PWD/toolchain/gcc32/bin:$PATH"
           export LD_LIBRARY_PATH="$PWD/toolchain/clang/lib64:$LD_LIBRARY_PATH"
           export USE_CCACHE=1
+          export CCACHE_BASEDIR="$PWD"
+          export CCACHE_NOHASHDIR=1
           ccache -M 5G
 
           mkdir -p out
@@ -146,8 +156,9 @@ jobs:
           fi
 
           ./scripts/config --file out/.config \
-            --set-str LOCALVERSION "-g20813a2c8-dirty" \
+            --set-str LOCALVERSION "" \
             -d LOCALVERSION_AUTO \
+            -d MODVERSIONS \
             -d IKHEADERS \
             -d KPROBES \
             -d HAVE_KPROBES \
@@ -158,14 +169,14 @@ jobs:
             -e KSU_MANUAL_HOOK \
             -e OVERLAY_FS
 
-          MAKE_ARGS="O=out ARCH=arm64 LOCALVERSION=-g20813a2c8-dirty CC='ccache clang' LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
+          MAKE_ARGS="O=out ARCH=arm64 CC='ccache clang' LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
 
           eval make $MAKE_ARGS olddefconfig
           eval make -j$(nproc) $MAKE_ARGS prepare
-          eval make -j$(nproc) $MAKE_ARGS security/selinux/ drivers/kernelsu/
           eval make -j$(nproc) $MAKE_ARGS Image.gz
 
-          strings out/arch/arm64/boot/Image | grep -m 2 "Linux version"
+          cat out/include/config/kernel.release
+          strings out/arch/arm64/boot/Image | grep -m 1 "Linux version"
 
       - name: Save ccache always
         if: always()
