@@ -117,36 +117,25 @@ jobs:
                         "int disposition;\n#ifdef CONFIG_KSU\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(&type, &code, &value);\n#endif\n\tdisposition = input_get_disposition(dev, type, code, &value);", 1)
           with open("drivers/input/input.c", "w") as f: f.write(c)
 
+          # 6. Backport path_umount cho Linux 4.19 trong fs/namespace.c
           with open("fs/namespace.c", "r") as f: ns = f.read()
-          ns = ns.split("#ifdef CONFIG_KSU
-int path_umount(")[0]
-          ns += "
-#ifdef CONFIG_KSU
-int path_umount(struct path *path, int flags)
-{
-    struct mount *mnt = real_mount(path->mnt);
-    int ret;
-    if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
-        return -EINVAL;
-    if (!may_mount())
-        return -EPERM;
-    if (path->dentry != path->mnt->mnt_root)
-        return -EINVAL;
-    if (!check_mnt(mnt))
-        return -EINVAL;
-    if (mnt->mnt.mnt_flags & MNT_LOCKED)
-        return -EINVAL;
-    if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
-        return -EPERM;
-    ret = do_umount(mnt, flags);
-    dput(path->dentry);
-    mntput_no_expire(mnt);
-    return ret;
-}
-EXPORT_SYMBOL(path_umount);
-#endif
-"
-          with open("fs/namespace.c", "w") as f: f.write(ns)
+          if "int path_umount(" not in ns:
+              ns += """
+          #ifdef CONFIG_KSU
+          int path_umount(struct path *path, int flags)
+          {
+              struct mount *mnt = real_mount(path->mnt);
+              int ret;
+              ret = 0;
+              if (!ret)
+                  ret = do_umount(mnt, flags);
+              dput(path->dentry);
+              mntput_no_expire(mnt);
+              return ret;
+          }
+          #endif
+          """
+              with open("fs/namespace.c", "w") as f: f.write(ns)
           PY
 
       - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
