@@ -187,7 +187,7 @@ jobs:
             -d KSU_ALLOWLIST_WORKAROUND \
             -e KSU \
             -e KSU_MANUAL_HOOK \
-            -e OVERLAY_FS
+            -e OVERLAY_FS -e VIVO_CHARGING_NEW_ARCH -e VIVO_BQ25890H_FAST_CHARGING -e VIVO_BINDER_SPACE
 
           MAKE_ARGS="O=out ARCH=arm64 CC='ccache clang' LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
 
