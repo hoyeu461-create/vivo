@@ -18,16 +18,17 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.ccache
-          key: ccache-ksun-vivo-${{ github.run_id }}
+          key: ccache-ksun-vivo-v2026-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
-            ccache-ksun-vivo-
+            ccache-ksun-vivo-v2026-${{ github.ref_name }}-
+            ccache-ksun-vivo-v2026-
 
       - name: Cache Vivo Toolchains
         id: toolchain-cache
         uses: actions/cache@v4
         with:
           path: toolchain
-          key: vivo-toolchains-r383902-gcc49-v1
+          key: vivo-toolchains-r383902-gcc49-v2
 
       - name: Install build dependencies
         run: |
@@ -50,92 +51,162 @@ jobs:
         run: |
           KSUN_REPO=$(printf "%s/%s" "https://github.com" "KernelSU-Next/KernelSU-Next.git")
           git clone --depth=1 -b legacy "$KSUN_REPO" KernelSU-Next
+
+          echo "=== Inspecting KernelSU-Next hook symbols ==="
+          grep -rnE "ksu_execveat_hook|ksu_handle_execveat|ksu_vfs_read_hook|ksu_handle_vfs_read|ksu_input_hook|ksu_handle_input_handle_event|KSU_MANUAL_HOOK" KernelSU-Next/kernel/ | head -n 40 || true
+
           sed -i '1i ccflags-y += -DKSU_MANUAL_HOOK\nCONFIG_KSU_MANUAL_HOOK := y' KernelSU-Next/kernel/Kbuild
           sed -i '/No hooks were defined/d' KernelSU-Next/kernel/Kbuild
           sed -i 's/return strscpy_pad(dest, src, count);/return strlcpy(dest, src, count);/g' KernelSU-Next/kernel/compat/kernel_compat.h
+
+          rm -rf drivers/kernelsu
           ln -sf ../KernelSU-Next/kernel drivers/kernelsu
-          grep -q "kernelsu" drivers/Makefile || echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
+          grep -q "kernelsu" drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           grep -q "kernelsu" drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
 
           python3 - << 'PY'
+          def patch_once(path, old, new, label):
+              with open(path, "r") as f:
+                  src = f.read()
+              if new.strip() in src:
+                  print(f"[skip] {label} already present")
+                  return
+              if old not in src:
+                  raise RuntimeError(f"[fail] anchor not found for {label} in {path}")
+              src = src.replace(old, new, 1)
+              with open(path, "w") as f:
+                  f.write(src)
+              print(f"[ok] patched {label}")
+
           # 1. fs/exec.c
-          with open("fs/exec.c", "r") as f: c = f.read()
-          hook_exec = """#ifdef CONFIG_KSU
+          patch_once(
+              "fs/exec.c",
+              "static int do_execveat_common",
+              """#ifdef CONFIG_KSU
           extern bool ksu_execveat_hook __read_mostly;
           extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);
           extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);
           #endif
-          static int do_execveat_common"""
-          c = c.replace("static int do_execveat_common", hook_exec, 1)
-          c = c.replace("return __do_execve_file(fd, filename, argv, envp, flags, NULL);",
-                        "#ifdef CONFIG_KSU\n\tif (unlikely(ksu_execveat_hook))\n\t\tksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);\n\telse\n\t\tksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);\n#endif\n\treturn __do_execve_file(fd, filename, argv, envp, flags, NULL);", 1)
-          with open("fs/exec.c", "w") as f: f.write(c)
+          static int do_execveat_common""",
+              "exec_decl",
+          )
+          patch_once(
+              "fs/exec.c",
+              "return __do_execve_file(fd, filename, argv, envp, flags, NULL);",
+              """#ifdef CONFIG_KSU
+          \tif (unlikely(ksu_execveat_hook))
+          \t\tksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+          \telse
+          \t\tksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
+          #endif
+          \treturn __do_execve_file(fd, filename, argv, envp, flags, NULL);""",
+              "exec_hook",
+          )
 
           # 2. fs/open.c
-          with open("fs/open.c", "r") as f: c = f.read()
-          hook_open = """#ifdef CONFIG_KSU
+          patch_once(
+              "fs/open.c",
+              "long do_faccessat",
+              """#ifdef CONFIG_KSU
           extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);
           #endif
-          long do_faccessat"""
-          c = c.replace("long do_faccessat", hook_open, 1)
-          c = c.replace("if (mode & ~S_IRWXO)",
-                        "#ifdef CONFIG_KSU\n\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n#endif\n\tif (mode & ~S_IRWXO)", 1)
-          with open("fs/open.c", "w") as f: f.write(c)
+          long do_faccessat""",
+              "open_decl",
+          )
+          patch_once(
+              "fs/open.c",
+              "if (mode & ~S_IRWXO)",
+              """#ifdef CONFIG_KSU
+          \tksu_handle_faccessat(&dfd, &filename, &mode, NULL);
+          #endif
+          \tif (mode & ~S_IRWXO)""",
+              "open_hook",
+          )
 
           # 3. fs/read_write.c
-          with open("fs/read_write.c", "r") as f: c = f.read()
-          hook_rw = """#ifdef CONFIG_KSU
+          patch_once(
+              "fs/read_write.c",
+              "ssize_t vfs_read",
+              """#ifdef CONFIG_KSU
           extern bool ksu_vfs_read_hook __read_mostly;
           extern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos);
           #endif
-          ssize_t vfs_read"""
-          c = c.replace("ssize_t vfs_read", hook_rw, 1)
-          c = c.replace("if (!(file->f_mode & FMODE_READ))",
-                        "#ifdef CONFIG_KSU\n\tif (unlikely(ksu_vfs_read_hook))\n\t\tksu_handle_vfs_read(&file, &buf, &count, &pos);\n#endif\n\tif (!(file->f_mode & FMODE_READ))", 1)
-          with open("fs/read_write.c", "w") as f: f.write(c)
+          ssize_t vfs_read""",
+              "rw_decl",
+          )
+          patch_once(
+              "fs/read_write.c",
+              "if (!(file->f_mode & FMODE_READ))",
+              """#ifdef CONFIG_KSU
+          \tif (unlikely(ksu_vfs_read_hook))
+          \t\tksu_handle_vfs_read(&file, &buf, &count, &pos);
+          #endif
+          \tif (!(file->f_mode & FMODE_READ))""",
+              "rw_hook",
+          )
 
           # 4. fs/stat.c
-          with open("fs/stat.c", "r") as f: c = f.read()
-          hook_stat = """#ifdef CONFIG_KSU
+          patch_once(
+              "fs/stat.c",
+              "int vfs_statx",
+              """#ifdef CONFIG_KSU
           extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);
           #endif
-          int vfs_statx"""
-          c = c.replace("int vfs_statx", hook_stat, 1)
-          c = c.replace("if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |",
-                        "#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flags);\n#endif\n\tif ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |", 1)
-          with open("fs/stat.c", "w") as f: f.write(c)
+          int vfs_statx""",
+              "stat_decl",
+          )
+          patch_once(
+              "fs/stat.c",
+              "if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |",
+              """#ifdef CONFIG_KSU
+          \tksu_handle_stat(&dfd, &filename, &flags);
+          #endif
+          \tif ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |""",
+              "stat_hook",
+          )
 
-          # 5. drivers/input/input.c (chuan C90)
-          with open("drivers/input/input.c", "r") as f: c = f.read()
-          hook_input = """#ifdef CONFIG_KSU
+          # 5. drivers/input/input.c
+          patch_once(
+              "drivers/input/input.c",
+              "static void input_handle_event",
+              """#ifdef CONFIG_KSU
           extern bool ksu_input_hook __read_mostly;
           extern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);
           #endif
-          static void input_handle_event"""
-          c = c.replace("static void input_handle_event", hook_input, 1)
-          c = c.replace("int disposition = input_get_disposition(dev, type, code, &value);",
-                        "int disposition;\n#ifdef CONFIG_KSU\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(&type, &code, &value);\n#endif\n\tdisposition = input_get_disposition(dev, type, code, &value);", 1)
-          with open("drivers/input/input.c", "w") as f: f.write(c)
+          static void input_handle_event""",
+              "input_decl",
+          )
+          patch_once(
+              "drivers/input/input.c",
+              "int disposition = input_get_disposition(dev, type, code, &value);",
+              """int disposition;
+          #ifdef CONFIG_KSU
+          \tif (unlikely(ksu_input_hook))
+          \t\tksu_handle_input_handle_event(&type, &code, &value);
+          #endif
+          \tdisposition = input_get_disposition(dev, type, code, &value);""",
+              "input_hook",
+          )
 
           # 6. Backport path_umount cho Linux 4.19 trong fs/namespace.c
-          with open("fs/namespace.c", "r") as f: ns = f.read()
+          with open("fs/namespace.c", "r") as f:
+              ns = f.read()
           if "int path_umount(" not in ns:
               ns += """
           #ifdef CONFIG_KSU
           int path_umount(struct path *path, int flags)
           {
               struct mount *mnt = real_mount(path->mnt);
-              int ret;
-              ret = 0;
-              if (!ret)
-                  ret = do_umount(mnt, flags);
+              int ret = do_umount(mnt, flags);
               dput(path->dentry);
               mntput_no_expire(mnt);
               return ret;
           }
           #endif
           """
-              with open("fs/namespace.c", "w") as f: f.write(ns)
+              with open("fs/namespace.c", "w") as f:
+                  f.write(ns)
+              print("[ok] patched path_umount")
           PY
 
       - name: Setup Vivo Toolchains (Clang r383902 & GCC 4.9)
@@ -165,7 +236,9 @@ jobs:
           export USE_CCACHE=1
           export CCACHE_BASEDIR="$PWD"
           export CCACHE_NOHASHDIR=1
-          ccache -M 5G
+          export CCACHE_SLOPPINESS=file_macro,locale,time_macros
+          ccache -M 8G
+          ccache -z
 
           mkdir -p out
           if [ -f stock.config ]; then
@@ -178,7 +251,6 @@ jobs:
           ./scripts/config --file out/.config \
             --set-str LOCALVERSION "" \
             -d LOCALVERSION_AUTO \
-            -d MODVERSIONS \
             -d IKHEADERS \
             -d KPROBES \
             -d HAVE_KPROBES \
@@ -187,30 +259,43 @@ jobs:
             -d KSU_ALLOWLIST_WORKAROUND \
             -e KSU \
             -e KSU_MANUAL_HOOK \
+            -e KALLSYMS \
+            -e KALLSYMS_ALL \
             -e OVERLAY_FS -e VIVO_CHARGING_NEW_ARCH -e VIVO_BQ25890H_FAST_CHARGING -e VIVO_BINDER_SPACE
 
           MAKE_ARGS="O=out ARCH=arm64 CC='ccache clang' LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_COMPAT=arm-linux-androideabi-"
 
           eval make $MAKE_ARGS olddefconfig
+
+          echo "=== Verify critical .config flags ==="
+          grep -E "^CONFIG_(KSU|KSU_MANUAL_HOOK|MODVERSIONS|KALLSYMS|KALLSYMS_ALL|LOCALVERSION)=" out/.config || true
+          grep -q "^CONFIG_KSU=y" out/.config
+
           eval make -j$(nproc) $MAKE_ARGS prepare
           eval make -j$(nproc) $MAKE_ARGS Image.gz
 
+          echo "=== Verify KSU objects built ==="
+          ls -lh out/drivers/kernelsu/*.o || true
+
           cat out/include/config/kernel.release
           strings out/arch/arm64/boot/Image | grep -m 1 "Linux version"
-
+          ccache -s
 
       - name: Upload Kernel Artifacts
-        if: success()
+        if: always() && hashFiles('out/arch/arm64/boot/Image.gz') != ''
         uses: actions/upload-artifact@v4
         with:
           name: vivo-v2026-kernel
           path: |
             out/arch/arm64/boot/Image.gz
             out/arch/arm64/boot/Image
+            out/.config
+            out/include/config/kernel.release
           retention-days: 7
 
-      - name: Save ccache always
+      - name: Save ccache & release cache
         if: always()
         uses: actions/cache/save@v4
         with:
           path: ~/.ccache
+          key: ccache-ksun-vivo-v2026-${{ github.ref_name }}-${{ github.run_id }}
