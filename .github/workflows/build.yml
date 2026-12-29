@@ -198,6 +198,17 @@ jobs:
           cat out/include/config/kernel.release
           strings out/arch/arm64/boot/Image | grep -m 1 "Linux version"
 
+
+      - name: Upload Kernel Artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vivo-v2026-kernel
+          path: |
+            out/arch/arm64/boot/Image.gz
+            out/arch/arm64/boot/Image
+          retention-days: 7
+
       - name: Save ccache always
         if: always()
         uses: actions/cache/save@v4
